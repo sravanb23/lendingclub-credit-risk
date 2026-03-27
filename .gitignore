@@ -1,0 +1,60 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# --- Virtual environments ---
+venv/
+.venv/
+env/
+ENV/
+
+# --- Jupyter ---
+.ipynb_checkpoints/
+
+# --- VS Code ---
+.vscode/
+
+# --- OS files ---
+.DS_Store
+Thumbs.db
+
+# --- Test / coverage ---
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/
+
+# --- Build / packaging ---
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# --- Environment / secrets ---
+.env
+.env.*
+*.pem
+*.key
+
+# --- ML / model artifacts ---
+mlruns/
+*.pkl
+*.joblib
+
+# --- Logs / temp ---
+*.log
+tmp/
+temp/
+
+# --- Local data artifacts ---
+data/raw/
+data/interim/
+data/processed/
+
+# --- Generated outputs ---
+figures/
+reports/
