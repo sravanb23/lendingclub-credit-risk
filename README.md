@@ -1,71 +1,52 @@
-# LendingClub Credit Risk Modeling Suite
+# LendingClub Credit Risk Framework
 
-A end-to-end credit risk framework built on the publicly available LendingClub loan dataset,
-covering the full expected-loss stack and extending into risk strategy, portfolio monitoring,
-and risk-adjusted pricing — mirroring the workflow of a production credit risk team.
+An end-to-end credit risk modelling framework built on the publicly available LendingClub dataset, covering the full expected loss stack through to portfolio strategy and monitoring.
 
 ---
 
-## Project Structure
+## Overview
+
+The project is structured around the workflow of a production credit risk function — starting from data integrity and feature governance, through PD/LGD/EAD modelling, and ending with strategy decisioning and ongoing portfolio surveillance.
+
+Two modelling decisions are treated explicitly that are often glossed over in academic treatments of this dataset:
+
+**Feature governance:** LendingClub's `grade`, `sub_grade`, and `int_rate` are outputs of their internal pricing engine, not application inputs. Using them in a PD model produces a system that reads back LC's own risk judgment rather than learning from raw credit signals. All models here are trained exclusively on features available at origination.
+
+**Sample selection bias:** The accepted loans dataset represents roughly 10–15% of all applicants. Training on it directly estimates P(default | accepted) rather than P(default | applied). The reject inference phase addresses this by building an acceptance propensity model on the combined accepted/rejected population and applying inverse probability weights to PD training.
+
+---
+
+## Structure
 
 ```
-lendingclub-credit-risk/
-│
-├── data/
-│   ├── raw/              # Original downloaded CSVs (gitignored)
-│   ├── processed/        # Cleaned & feature-engineered parquet files
-│   └── external/         # Macro data, FRED series, etc.
-│
-├── notebooks/
-│   ├── 01_eda/           # Data ingestion, cleaning, vintage setup
-│   ├── 02_scorecard/     # WoE/IV binning & scorecard development
-│   ├── 03_pd_model/      # PD models (logistic, XGBoost, calibration)
-│   ├── 04_lgd_ead/       # LGD regression, EAD / CCF modeling
-│   ├── 05_expected_loss/ # EL roll-up, RAROC, risk-adjusted pricing
-│   ├── 06_strategy/      # Cut-off optimization, A/B / champion-challenger
-│   └── 07_monitoring/    # KPI dashboards, vintage curves, stress testing
-│
-├── src/
-│   ├── features/         # Feature engineering pipelines
-│   ├── models/           # Model classes & training wrappers
-│   ├── strategy/         # Decisioning & threshold logic
-│   └── utils/            # Shared helpers (plotting, metrics, IO)
-│
-├── outputs/
-│   ├── figures/          # Saved charts
-│   ├── reports/          # HTML / PDF summaries
-│   └── models/           # Serialised model artefacts (.pkl / MLflow)
-│
-├── tests/                # pytest unit tests
-├── docs/                 # Methodology writeups
-├── requirements.txt
-├── .env.example
-└── README.md
+notebooks/
+  01_eda/                 Data ingestion, feature taxonomy, EDA
+  01b_reject_inference/   Propensity model, IPW weight computation
+  02_scorecard/           WoE/IV binning, scorecard development
+  03_pd_model/            PD — logistic baseline, XGBoost, calibration, OOT validation
+  04_lgd_ead/             Two-stage LGD model, EAD
+  05_expected_loss/       EL roll-up, RAROC, minimum required yield
+  06_strategy/            Cut-off optimisation, champion/challenger, A/B testing
+  07_monitoring/          Vintage curves, PSI, KPI dashboard
+
+src/utils/metrics.py      Shared evaluation utilities (Gini, KS, PSI, calibration)
 ```
 
 ---
 
-## Phases
+## Methodology Notes
 
-| # | Phase | Key Deliverables |
-|---|-------|-----------------|
-| 1 | **EDA & Data Prep** | Clean dataset, feature taxonomy, vintage cohort table |
-| 2 | **Credit Scorecard** | WoE/IV analysis, scorecard points, Gini / KS / PSI |
-| 3 | **PD Model** | Logistic + XGBoost PD, calibration plots, out-of-time validation |
-| 4 | **LGD & EAD** | Beta regression for recovery rate, CCF estimation |
-| 5 | **Expected Loss** | EL = PD × LGD × EAD, segment-level EL table, RAROC pricing |
-| 6 | **Strategy & A/B** | Cut-off sweep, approval rate vs loss trade-off, hypothesis testing |
-| 7 | **Portfolio Monitoring** | Vintage curves, KPI dashboard (Dash/Plotly), stress scenarios |
+**PD model** is validated out-of-time on 2016–2018 vintages after training on 2007–2015. Random hold-out validation is treated as a sanity check only — OOT is the performance number that matters. Calibration is applied post-fit using isotonic regression so that predicted probabilities are meaningful as inputs to EL calculations.
 
----
+**LGD** uses a two-stage approach. The distribution of recovery rates is heavily bimodal — a large fraction of defaults recover nothing, while those that do recover show a continuous distribution. A single regression on this structure performs poorly. Stage 1 models P(recovery > 0), Stage 2 models the conditional recovery rate via log-odds transformation.
 
-## Data
+**EAD** is treated as loan amount for this term loan product — a documented conservative assumption consistent with industry practice for fixed-rate personal loans.
 
-Download from Kaggle:
-```bash
-kaggle datasets download -d wordsforthewise/lending-club -p data/raw --unzip
-```
-Or manually from: https://www.kaggle.com/datasets/wordsforthewise/lending-club
+**Expected Loss** is disaggregated by internally-derived risk bands (not LC grades) and crossed with loan purpose to produce a segment-level EL table. Minimum required yield is derived from a RAROC pricing framework with explicit assumptions on cost of funds, OpEx, and equity charge.
+
+**Strategy** is framed around the approval rate vs. expected loss trade-off curve, with optimal cut-off selection via expected value maximisation rather than arbitrary threshold choice. The A/B testing framework includes power analysis, sample size estimation, and a two-proportion z-test for evaluating strategy changes.
+
+**Monitoring** tracks PSI on both scores and input features, plots vintage curves with predicted vs. actual default rate overlays, and surfaces early warning flags when calibration drift or score instability exceeds defined thresholds.
 
 ---
 
@@ -73,22 +54,17 @@ Or manually from: https://www.kaggle.com/datasets/wordsforthewise/lending-club
 
 ```bash
 python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
+source venv/bin/activate
 pip install -r requirements.txt
+
+# Download data
+kaggle datasets download -d wordsforthewise/lending-club -p data/raw --unzip
+
 jupyter lab
 ```
 
 ---
 
-## Key Metrics Tracked
+## Stack
 
-- **Discrimination**: Gini coefficient, KS statistic, AUC-ROC
-- **Calibration**: Brier score, reliability diagrams, Expected Calibration Error
-- **Stability**: PSI (Population Stability Index) over time
-- **Business**: Approval rate, expected loss rate, RAROC, net yield
-
----
-
-## Tech Stack
-
-`Python` · `pandas` · `scikit-learn` · `XGBoost` · `optbinning` · `statsmodels` · `Plotly/Dash` · `MLflow`
+Python · pandas · scikit-learn · XGBoost · optbinning · statsmodels · SHAP · Plotly/Dash · MLflow
